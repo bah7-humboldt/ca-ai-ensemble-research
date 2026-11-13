@@ -1246,9 +1246,9 @@ def regime_page(c, L, reg, rstats, labels, growth, data, out_dir, cfg):
     if PYRO:
         rc = {k: PYRO["regime_by_class"][k][L]["days"] for k in ("pyroCb", "pyroCu", "none")}
         lift = PYRO["regime_by_class"]["pyroCb"][L]["lift"]
-        doc += (f'<p><b>Pyroconvection</b> ({_nfires()} studied California fires, {PYRO["summary"]["days"]} fire days): '
+        doc += (f'<p><b>Pyroconvection</b> ({_pyro_scope()}, {PYRO["summary"]["days"]} fire days): '
                 f'{rc["pyroCb"]} pyroCb and {rc["pyroCu"]} pyroCu days in Regime {L}'
-                + (f' (pyroCb days ×{lift:.1f} as common as on all study days)' if lift else '')
+                + (f' (pyroCb days ×{lift:.1f} as common as on all studied fire days)' if lift else '')
                 + '. <a href="#pyroconvection">Which days</a>.</p>')
     pyro_card = pyro_regime_card(L) if PYRO else ""
     body = f"""
@@ -1765,14 +1765,19 @@ def pyro_guide_card():
         return ""
     reg = PYRO["regime_by_class"]["pyroCb"]
     rows = ", ".join(f"<a href='../regimes/{L}.html'>{L}</a> {reg[L]['days']}" for L in "ABCDEF")
+    n_cb = sum(reg[L]["days"] for L in "ABCDEF")
+    acd = sum(reg[L]["days"] for L in "ACD")
+    never = [L for L in "ABCDEF" if not reg[L]["days"]]
+    where = (f"Every pyroCb day was in A, C or D" if acd == n_cb else f"{acd} of the {n_cb} pyroCb days were in A, C or D") + \
+        (f", and none came under {', '.join(never[:-1]) + ' or ' + never[-1] if len(never) > 1 else never[0]}." if never else ".")
     rule = _pyro_rule()
     rule_txt = (f" Together with 700 hPa moisture at the fire of ~{rule['pooled_q_cut']:.1f} g/kg or more (a field the models on this page "
-                f"forecast), A/C/D marked all {rule['pooled_pyroCb'].split('/')[1]} pyroCb days and {rule['pooled_none']} of the days without "
+                f"forecast), A/C/D marked {rule['pooled_pyroCb'].replace('/', ' of ')} pyroCb days and {rule['pooled_none']} of the days without "
                 f"deep plume cloud; fire by fire, {rule['lofo_hit']} caught and {rule['lofo_fa']} flagged." if rule else "")
     return (f"""
 <div class="card"><h2>Regimes and pyroconvection</h2>
-<p>In {_nfires()} studied California fires ({PYRO['summary']['days']} fire days, {PYRO['summary']['n_pyrocb']} pyrocumulonimbus days), pyroCb days by
-regime: {rows}. Every pyroCb day was in A, C or D, and none came under B, E or F. The average map on the pyroCb days has an upper ridge
+<p>{_cap(_pyro_scope())}: {PYRO['summary']['days']} fire days, {PYRO['summary']['n_pyrocb']} of them pyrocumulonimbus. PyroCb days by
+regime: {rows}. {where} The average map on the pyroCb days has an upper ridge
 over British Columbia with a trough offshore, which turns mid-level flow southerly and brings moisture north under the heat.{rule_txt} Regime C is also the offshore-wind
 regime, and its dry days made the biggest runs with no deep plume cloud at all, so the regime alone is a broad filter; the moisture is what
 separates the two. Each regime's page lists its pyroCb days; details on <a href="pyroconvection.html">Pyroconvection under the scenarios</a>.</p></div>""")
@@ -1992,23 +1997,34 @@ def pyro_regime_card(L):
     li = "".join(f"<li><b>{esc(c['fire'])}</b>, {esc(c['date'])}: 700 hPa moisture {c['q700'] if c['q700'] is not None else '–'} g/kg"
                  + (f", {c['growth_ac']:,} acres" if c.get("growth_ac") else "") + "</li>" for c in cb)
     if cb:
-        lead = f"<p>{len(cb)} of the study's {PYRO['summary']['n_pyrocb']} pyroCb days formed under Regime {L}:</p><ul>{li}</ul>"
+        lead = f"<p>{len(cb)} of the {PYRO['summary']['n_pyrocb']} pyroCb days formed under Regime {L}:</p><ul>{li}</ul>"
     else:
-        lead = (f"<p><b>None</b> of the study's {PYRO['summary']['n_pyrocb']} pyroCb days formed under Regime {L}"
+        lead = (f"<p><b>None</b> of the {PYRO['summary']['n_pyrocb']} pyroCb days formed under Regime {L}"
                 f"{f' ({len(cu)} pyroCu days did)' if cu else ''}.</p>")
+    cu_fires = sorted({c["fire"] for c in cu})
     cu_txt = (f"<p>PyroCu (fire-rooted tops −20 to −40 °C) under Regime {L}: {len(cu)} days"
-              + (f" ({', '.join(sorted({c['fire'] for c in cu}))})" if cu else "") + ".</p>")
+              + (f" on {len(cu_fires)} fires" if len(cu_fires) > 8 else f" ({', '.join(cu_fires)})" if cu else "") + ".</p>")
     q_txt = (f"<p>Median 700 hPa moisture at the fire: {q_cb} g/kg on pyroCb days, {q_none} g/kg on days with no deep plume cloud.</p>"
              if q_cb is not None and q_none is not None else "")
     rule_txt = ""
     if rule and L in "ACD":
-        rule_txt = (f"<p class='note'>Under A, C or D, 700 hPa moisture at or above ~{rule['pooled_q_cut']:.1f} g/kg marked every studied pyroCb "
-                    f"day ({rule['pooled_pyroCb']}) while flagging {rule['pooled_none']} days without deep plume cloud "
+        rule_txt = (f"<p class='note'>Under A, C or D, 700 hPa moisture at or above ~{rule['pooled_q_cut']:.1f} g/kg marked "
+                    f"{rule['pooled_pyroCb'].replace('/', ' of ')} pyroCb days while flagging {rule['pooled_none']} days without deep plume cloud "
                     f"(fire by fire: {rule['lofo_hit']} caught, {rule['lofo_fa']} flagged). A pattern-level hint, weaker than the "
                     "fire-power test on the pyroconvection page.</p>")
     return (f'<div class="card" id="pyroconvection"><h2>Pyroconvection in Regime {L}</h2>{lead}{cu_txt}{q_txt}{rule_txt}'
-            f'<p class="note">{_nfires().capitalize()} studied California fires ({PYRO["summary"].get("years", "")}), GOES-classified and reviewed by eye. '
+            f'<p class="note">{_cap(_pyro_scope())}, GOES-classified; every pyroCb call reviewed by eye. '
             '<a href="../guide/pyroconvection.html">Pyroconvection under the scenarios</a>.</p></div>')
+
+
+def _cap(s):
+    return s[:1].upper() + s[1:]
+
+
+def _pyro_scope():
+    """What the pyroCb study covers, for running text: the census description when the export has one (2026-11-12)."""
+    s = PYRO.get("summary", {}) if PYRO else {}
+    return s.get("scope") or f"{_nfires()} studied California fires"
 
 
 def _nfires():
@@ -2062,18 +2078,19 @@ def pyroconvection_page(paths, gdir):
         f"<td class='n'>{'no solution' if c['pft_min_gw'] is None else '%.0f' % c['pft_min_gw']}</td>"
         f"<td class='n'>{(c['ratio_max'] or 0):.2f}</td><td class='n'>{(c['q_ml_gkg'] or 0):.1f}</td>"
         f"<td class='n'>{(c['growth_ac'] or 0):,.0f}</td><td class='n'>{'' if c['bt_rooted_min'] is None else '%.0f' % c['bt_rooted_min']}</td></tr>"
-        for c in sorted(J["cases"], key=lambda c: (c["final_class"] != "pyroCb", c["fire_day"])))
+        for c in sorted([c for c in J["cases"] if c["final_class"] == "pyroCb" or (c["growth_ac"] or 0) >= 5000],
+                        key=lambda c: (c["final_class"] != "pyroCb", c["fire_day"])))
     imgs = "".join(f'<div class="card"><h2>{esc(t)}</h2><img class="map" src="pyro_{f}" alt="{esc(t)}"></div>'
                    for f, t in J.get("images", []) if (src / f).exists())
     body = f"""
 <h1>Pyroconvection under the weather scenarios</h1>
-<p class="sub">Which days {_nfires()} large California fires made pyrocumulonimbus (pyroCb) or pyrocumulus (pyroCu), and which of this page's
-500 hPa regimes and documented patterns they fell in. Research, not a forecast product.</p>
+<p class="sub">Which days of {_pyro_scope()} made pyrocumulonimbus (pyroCb) or pyrocumulus (pyroCu), and which of this page's
+500 hPa regimes and documented patterns they fell in. Research, not a forecast product.{f' The full study, with every fire day, is on the <a href="{esc(S["site_url"])}">PyroCb research site</a>; pages named below are there.' if S.get("site_url") else ""}</p>
 <div class="card"><h2>What was studied</h2><ul>
 <li>{esc(S['fires'])}: {S['days']} fire days ({S['n_pyrocb']} pyroCb, {S['n_pyrocu']} pyroCu, {S['n_ambiguous']} with cold cloud over the
 fire from ordinary storms, {S['n_none']} without deep plume cloud).</li>
-<li><b>PyroCb</b> = cloud tops colder than −40 °C rooted on the fire in GOES-17/16 infrared (10-minute), reviewed by eye; pyroCu = fire-rooted
-tops between −20 and −40 °C. Usable NEXRAD radars confirm them: the plume's echo column reaches ≥ ~11 km on every pyroCb day.</li>
+<li><b>PyroCb</b> = cloud tops colder than −40 °C rooted on the fire in GOES-West infrared (10-minute), reviewed by eye; pyroCu = fire-rooted
+tops between −20 and −40 °C. On usable NEXRAD radars the plume's echo column reaches ≥ ~11 km on every pyroCb day.</li>
 <li>Atmosphere: the pyroCb firepower threshold (PFT) of Tory and Kepert (2021, Weather and Forecasting 36, 439–456) from hourly
 HRRR columns over each day's most active front. It is the least fire heat output the air needs for a pyroCb.</li></ul></div>
 <div class="card"><h2>Findings</h2><ul>{''.join(f'<li>{esc(x)}</li>' for x in J.get('findings', []))}</ul></div>
@@ -2089,15 +2106,15 @@ With {S['n_pyrocb']} pyroCb days these are indicative only.</p></div>
 <div class="scroll"><table><tr><th>Per fire day</th><th>pyroCb when</th><th class="n">pyroCb days caught</th><th class="n">other days flagged</th><th class="n">balanced acc.</th></tr>{th_rows}</table></div>
 <p class="note">Each cut is fitted with one fire held out and scored on that fire, for each fire in turn, then the counts are added up. FP = fire power from GOES fire
 radiative power; PFT from HRRR. Days with ordinary storms over the fire are left out. The radar row uses only radars without
-terrain clutter at the fire (Beale, Eureka, Reno; not Hanford or Sacramento for Creek and Caldor), and radar observes the plume
-rather than forecasting it. "Fuel ahead" rows use pre-fire LANDFIRE fuels within 5 km of the previous day's growth.</p></div>
-<div class="card"><h2>The cases</h2><div class="scroll"><table><tr><th>Fire</th><th>Fire day</th><th>Class</th><th>Regime</th><th>Patterns</th>
+terrain clutter at the fire (Hanford and Sacramento are left out), and radar observes the plume rather than forecasting it.
+Fuel, FOFEM, NFDRS and live-fuel-moisture rows are scored only on the fires that carry those layers.</p></div>
+<div class="card"><h2>The cases</h2><p class="note">Every pyroCb day, and pyroCu days with 5,000 acres or more of growth.</p><div class="scroll"><table><tr><th>Fire</th><th>Fire day</th><th>Class</th><th>Regime</th><th>Patterns</th>
 <th class="n">min PFT (GW)</th><th class="n">FP/PFT</th><th class="n">q_ML (g/kg)</th><th class="n">Growth (ac)</th><th class="n">Coldest top (°C)</th></tr>{case_rows}</table></div></div>
 {imgs}
 <div class="card"><h2>Caveats</h2><ul>{''.join(f'<li>{esc(x)}</li>' for x in J.get('caveats', []))}</ul></div>
 """
     (gdir / "pyroconvection.html").write_text(page("Pyroconvection under the weather scenarios", body,
-                                                   desc=f"PyroCb and pyroCu days of {_nfires()} California fires against 500 hPa regimes and documented patterns"),
+                                                   desc=f"PyroCb and pyroCu days of {_pyro_scope()} against 500 hPa regimes and documented patterns"),
                                               encoding="utf-8")
     return "guide/pyroconvection.html"
 
