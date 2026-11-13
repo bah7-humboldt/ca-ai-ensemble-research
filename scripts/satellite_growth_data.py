@@ -44,7 +44,7 @@ import requests
 import pipeline_settings
 
 ROOT = pipeline_settings.ROOT
-FIRMS_CONFIG = ROOT / "config" / "firms_config.json"
+FIRMS_CONFIG = pipeline_settings.config_file("firms_config.json")
 FIRMS_ARCHIVE = "https://firms.modaps.eosdis.nasa.gov/data/country/{s}/{y}/{s}_{y}_United_States.csv"
 FIRMS_API = "https://firms.modaps.eosdis.nasa.gov/api"
 # our file name -> (archive folder name, API source prefix, first year with data)

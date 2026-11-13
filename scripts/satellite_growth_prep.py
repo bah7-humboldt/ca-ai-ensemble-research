@@ -77,7 +77,6 @@ import argparse
 import datetime as dt
 import pathlib
 import re
-import sqlite3
 import sys
 
 import geopandas as gpd
@@ -119,7 +118,7 @@ class Cfg:
         self.day_start = int(s["satellite_growth_fire_day_start_hour"])
         self.max_gap = int(s["satellite_growth_max_gap_days"])
         self.wfigs_min = float(s["satellite_growth_wfigs_min_acres"])
-        self.store = ROOT / s["fire_occurrence_dir"] / f"{self.gacc}_fire_occurrence.sqlite"
+        self.store_gacc = s["fire_occurrence_gacc"]  # fire_occurrence.py's key in toolkit.db's fires table
         self.psa_field = s["fire_occurrence_fdra_field"]
         self.psa = gpd.read_file(ROOT / s["fire_occurrence_psa_shapefile"]).to_crs(CRS)[[self.psa_field, "geometry"]]
         self.days_csv = self.dir / f"{self.gacc}_satellite_growth_days.csv"
@@ -173,14 +172,16 @@ def norm_unit(unit):
 # ---- 1. events ----------------------------------------------------------------------------------
 
 def load_store(cfg):
-    if not cfg.store.exists():
-        sys.exit(f"{cfg.store.relative_to(ROOT)} not found -- run scripts/fire_occurrence.py first "
-                 f"(reference data step 7)")
-    con = sqlite3.connect(cfg.store)
+    """Active fires from fire_occurrence.py's store -- its slice of data/toolkit.db's fires table."""
+    import data_store
+    con = data_store.connect(readonly=True)
     st = pd.read_sql("SELECT fire_number, source, source_id, fire_name, discovery_local, acres, fdra, cause_class, "
                      "general_cause, specific_cause, specific_cause_detail, reporting_unit FROM fires "
-                     "WHERE active = 1", con)
+                     "WHERE gacc = ? AND variant = 'store' AND active = 1", con, params=[cfg.store_gacc])
     con.close()
+    if st.empty:
+        sys.exit(f"no {cfg.store_gacc} fires in data/toolkit.db -- run scripts/fire_occurrence.py first "
+                 f"(reference data step 7)")
     return st
 
 

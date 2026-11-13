@@ -18,9 +18,15 @@ satisfies.
 """
 import json
 import pathlib
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SETTINGS_PATH = ROOT / "config" / "default_settings.json"
+# Machine-local layer (gitignored): per-machine values that must not live in the
+# tracked defaults (share links, personal paths, the interpreter) and a deployed
+# machine's production overrides (email/Pages/Box off). Layered last, key by key.
+LOCAL_DIR = ROOT / "config" / "local"
+LOCAL_SETTINGS_PATH = LOCAL_DIR / "local_settings.json"
 
 _FALLBACK = {
     "gacc": ["ONCC"],
@@ -45,7 +51,8 @@ _FALLBACK = {
     "regional_cache_tile_overlap_deg": 0.05,
     "regional_cache_output_projection": "5070",
     "gpkg": "data/outputs/LIVE_FARSITE_Runs.gpkg",
-    "pipeline_python": r"C:\Users\benah\AppData\Local\Python\pythoncore-3.14-64\python.exe",
+    "pipeline_python": sys.executable,
+    "data_store_path": "data/toolkit.db",
     "timestep": 60,
     "distance_res": 60.0,
     "perimeter_res": 60.0,
@@ -102,6 +109,12 @@ _FALLBACK = {
     "nfdrs_ovf_task_hour_local": 3,
     "nfdrs_ovf_notify_enabled": False,
     "nfdrs_ovf_shared_folder_link": "",
+    "nfdrs_ovf_email_enabled": True,
+    "nfdrs_ovf_roster_source": "store",
+    "nfdrs_ovf_oncc_publish_enabled": False,
+    "nfdrs_ovf_oncc_remote_dir": "predictive/weather/nfdrs_ovf",
+    "psa_danger_map_email_enabled": True,
+    "publish_backup_root": "",
     "climatology_station_csv": "config/oncc_raws_stations.csv",
     "climatology_index_list": ["100HrFM", "1000HrFM", "ERC", "BI", "KBDI"],
     "climatology_dir": "data/historic_fires_research",
@@ -124,6 +137,9 @@ _FALLBACK = {
     "fdra_charts_web_forecast_days": 7,
     "fdra_charts_web_publish_enabled": False,
     "fdra_charts_oncc_publish_enabled": False,
+    # "fems" = live batched FEMS pull each run; "store" = data/toolkit.db after the nightly
+    # data_store.py pull-fems (the production runner's setting).
+    "fdra_charts_web_obs_source": "fems",
     "fdra_charts_oncc_remote_dir": "predictive/weather/fdra_charts",
     "fdra_charts_oncc_local_root": "",
     "fdra_charts_web_apply_raws_qc": True,
@@ -205,12 +221,43 @@ def load_settings():
     (JSON has no native comment syntax) and are stripped before merging -- never
     returned as real settings keys."""
     settings = dict(_FALLBACK)
-    if SETTINGS_PATH.exists():
-        try:
-            raw = json.loads(SETTINGS_PATH.read_text())
-            raw.pop("_comment", None)
-            raw.pop("_comments", None)
-            settings.update(raw)
-        except (json.JSONDecodeError, OSError) as e:
-            print(f"WARNING: could not parse {SETTINGS_PATH}: {e} -- using built-in defaults")
+    for path in (SETTINGS_PATH, LOCAL_SETTINGS_PATH):
+        settings.update(_read_json_layer(path))
     return settings
+
+
+def _read_json_layer(path):
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))  # -sig: PowerShell/Notepad may add a BOM
+    except (json.JSONDecodeError, OSError) as e:
+        print(f"WARNING: could not parse {path}: {e} -- ignoring it")
+        return {}
+    raw.pop("_comment", None)
+    raw.pop("_comments", None)
+    return raw
+
+
+def load_json_with_overlay(path):
+    """A product's own JSON config (wind_rh_settings.json, fire_wx_viewer_settings.json,
+    rx_window_settings.json) with config/local/<same name> merged over it. Nested
+    dicts merge key by key, so an overlay can blank one product's box_rclone_remote
+    without restating the rest of its block."""
+    path = pathlib.Path(path)
+    base = json.loads(path.read_text(encoding="utf-8"))
+    return _deep_merge(base, _read_json_layer(LOCAL_DIR / path.name))
+
+
+def _deep_merge(base, over):
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def config_file(name):
+    """Credential/config file lookup: config/local/<name> first (where a deployed
+    machine keeps its secrets, outside the code an update replaces), else config/<name>."""
+    local = LOCAL_DIR / name
+    return local if local.exists() else ROOT / "config" / name

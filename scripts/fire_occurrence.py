@@ -60,7 +60,6 @@ import html
 import json
 import pathlib
 import re
-import sqlite3
 import time
 import zoneinfo
 import zipfile
@@ -82,39 +81,11 @@ FODR_FIELDS = ["UniqueFireIdentifier", "IncidentName", "FireDiscoveryDateTime", 
 FODR_PAGE = 2000  # the service's maxRecordCount
 HTTP_HEADERS = {"User-Agent": "Fire-Analyst-Toolkit fire_occurrence.py (ONCC)"}
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS fires (
-    fire_number      INTEGER PRIMARY KEY,
-    source           TEXT NOT NULL,          -- 'FOD' | 'FODR'
-    source_id        TEXT NOT NULL,          -- FOD_ID | UniqueFireIdentifier
-    fire_name        TEXT,
-    discovery_local  TEXT,                   -- 'YYYY-MM-DD HH:MM' local (see module docstring)
-    acres            REAL,
-    cause_class      TEXT,                   -- NWCG Cause Classification
-    general_cause    TEXT,                   -- NWCG General Cause (PMS 910 label)
-    general_cause_id INTEGER,                -- InFORM FireCauseGeneralDomain id
-    specific_cause   TEXT,                   -- NWCG Specific Cause (FODR only)
-    specific_cause_detail TEXT,              -- NWCG Specific Cause Detail (FODR only)
-    ffp_cause        INTEGER,                -- FireFamily Plus statistical cause 1-9
-    fdra             TEXT,
-    latitude         REAL,
-    longitude        REAL,
-    poo_state        TEXT,
-    reporting_unit   TEXT,
-    local_incident_id TEXT,
-    source_edition   TEXT,                   -- e.g. FPA_FOD_20260615 | InFORM FODR (live)
-    active           INTEGER NOT NULL DEFAULT 1,
-    inactive_reason  TEXT,
-    first_seen_utc   TEXT,
-    last_seen_utc    TEXT,
-    UNIQUE (source, source_id)
-);
-CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS runs (
-    run_utc TEXT, step TEXT, fetched INTEGER, added INTEGER, updated INTEGER,
-    deactivated INTEGER, note TEXT
-);
-"""
+# The store (2026-10-30): data/toolkit.db's fires / fire_meta / fire_runs tables, one GACC's
+# rows per run (gacc column; variant 'store'), instead of a <gacc>_fire_occurrence.sqlite per
+# GACC -- scripts/data_store.py. Same columns and fire_number semantics as before (numbers are
+# per GACC); data_store_migrate.py imported the three earlier SQLite stores. The CSV/JSON
+# exports below are still written to fire_occurrence_dir: they are what the charts read.
 
 DATA_COLUMNS = ["fire_name", "discovery_local", "acres", "cause_class", "general_cause", "general_cause_id",
                 "specific_cause", "specific_cause_detail", "ffp_cause", "fdra", "latitude", "longitude", "poo_state", "reporting_unit",
@@ -356,33 +327,54 @@ def fodr_records(feats, psa, domains, by_id, tz):
 
 
 # ---- store -----------------------------------------------------------------------------------
-def open_store(path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(path)
-    con.executescript(SCHEMA)
-    # Columns added after a store was first built (CREATE TABLE IF NOT EXISTS won't add them).
-    have = {r[1] for r in con.execute("PRAGMA table_info(fires)")}
-    if "specific_cause_detail" not in have:  # added 2026-09-24
-        con.execute("ALTER TABLE fires ADD COLUMN specific_cause_detail TEXT")
-    return con
+class Store:
+    """One GACC's slice of the toolkit dataset's fire tables (execute/commit/close like a
+    sqlite3 connection, plus .gacc for the scoped queries below)."""
+
+    def __init__(self, gacc):
+        import data_store
+        self.gacc = gacc
+        self.con = data_store.connect()
+        self.con.row_factory = None
+        data_store.ensure_columns(self.con, "fires", ["fire_number", "source", "source_id", *DATA_COLUMNS,
+                                                      "active", "inactive_reason", "first_seen_utc",
+                                                      "last_seen_utc"])
+
+    def execute(self, sql, params=()):
+        return self.con.execute(sql, params)
+
+    def commit(self):
+        self.con.commit()
+
+    def close(self):
+        self.con.close()
+
+
+def open_store(gacc):
+    return Store(gacc)
 
 
 def meta_get(con, key, default=None):
-    row = con.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+    row = con.execute("SELECT value FROM fire_meta WHERE gacc = ? AND key = ?", (con.gacc, key)).fetchone()
     return row[0] if row else default
 
 
 def meta_set(con, key, value):
-    con.execute("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (key, str(value)))
+    con.execute("INSERT INTO fire_meta (gacc, key, value) VALUES (?, ?, ?) "
+                "ON CONFLICT(gacc, key) DO UPDATE SET value = excluded.value", (con.gacc, key, str(value)))
+
+
+_SCOPE = "gacc = ? AND variant = 'store'"
 
 
 def upsert(con, records, now):
     """Insert new (source, source_id) rows with the next fire_number; update changed ones.
     Returns (added, updated, seen_keys)."""
     existing = {(s, i): (n, a, *rest) for s, i, n, a, *rest in
-                con.execute(f"SELECT source, source_id, fire_number, active, {', '.join(DATA_COLUMNS)} FROM fires")}
-    next_no = (con.execute("SELECT MAX(fire_number) FROM fires").fetchone()[0] or 0) + 1
+                con.execute(f"SELECT source, source_id, fire_number, active, {', '.join(DATA_COLUMNS)} FROM fires "
+                            f"WHERE {_SCOPE}", (con.gacc,))}
+    next_no = (con.execute(f"SELECT MAX(fire_number) FROM fires WHERE {_SCOPE}",
+                           (con.gacc,)).fetchone()[0] or 0) + 1
     added = updated = 0
     seen = set()
     records = sorted(records, key=lambda r: (r["discovery_local"] or "", r["source"], r["source_id"]))
@@ -393,27 +385,30 @@ def upsert(con, records, now):
         seen.add(key)
         values = [r[c] for c in DATA_COLUMNS]
         if key not in existing:
-            con.execute(f"INSERT INTO fires (fire_number, source, source_id, {', '.join(DATA_COLUMNS)}, active, "
-                        f"first_seen_utc, last_seen_utc) VALUES ({', '.join('?' * (len(DATA_COLUMNS) + 6))})",
-                        [next_no, *key, *values, 1, now, now])
+            con.execute(f"INSERT INTO fires (gacc, variant, fire_number, source, source_id, "
+                        f"{', '.join(DATA_COLUMNS)}, active, first_seen_utc, last_seen_utc) "
+                        f"VALUES ({', '.join('?' * (len(DATA_COLUMNS) + 8))})",
+                        [con.gacc, "store", next_no, *key, *values, 1, now, now])
             next_no += 1
             added += 1
         else:
             number, active, *old = existing[key]
             changed = list(old) != values or not active
             con.execute(f"UPDATE fires SET {', '.join(c + ' = ?' for c in DATA_COLUMNS)}, active = 1, "
-                        "inactive_reason = NULL, last_seen_utc = ? WHERE fire_number = ?", [*values, now, number])
+                        f"inactive_reason = NULL, last_seen_utc = ? WHERE {_SCOPE} AND fire_number = ?",
+                        [*values, now, con.gacc, number])
             updated += int(changed)
     return added, updated, seen
 
 
 def deactivate_missing(con, source, seen, reason, extra_where="", params=()):
     """Active rows of `source` (optionally narrowed) not in `seen` -> inactive. Returns count."""
-    rows = con.execute(f"SELECT fire_number, source_id FROM fires WHERE source = ? AND active = 1 {extra_where}",
-                       (source, *params)).fetchall()
+    rows = con.execute(f"SELECT fire_number, source_id FROM fires WHERE {_SCOPE} AND source = ? AND active = 1 "
+                       f"{extra_where}", (con.gacc, source, *params)).fetchall()
     gone = [n for n, sid in rows if (source, sid) not in seen]
-    con.executemany("UPDATE fires SET active = 0, inactive_reason = ? WHERE fire_number = ?",
-                    [(reason, n) for n in gone])
+    for n in gone:
+        con.execute(f"UPDATE fires SET active = 0, inactive_reason = ? WHERE {_SCOPE} AND fire_number = ?",
+                    (reason, con.gacc, n))
     return len(gone)
 
 
@@ -457,7 +452,8 @@ def export_csvs(con, out_dir, gacc):
         f.seek(0)
         size_classes = list(csv.DictReader(f, dialect=csv.Sniffer().sniff(sample, delimiters=",\t;")))
     rows = con.execute(f"SELECT fire_number, source, source_id, {', '.join(DATA_COLUMNS)} FROM fires "
-                       "WHERE active = 1 AND fdra IS NOT NULL ORDER BY discovery_local, fire_number").fetchall()
+                       f"WHERE {_SCOPE} AND active = 1 AND fdra IS NOT NULL ORDER BY discovery_local, fire_number",
+                       (con.gacc,)).fetchall()
     detail_path = out_dir / f"{gacc.lower()}_fire_occurrence.csv"
     ffp_path = out_dir / f"{gacc.lower()}_fire_occurrence_ffp.csv"
     detail_cols = ["GACC", "FDRA_Name", "FireDiscoveryDate", "FireNumber", "TotalAcres", "FireCauseFireFamilyPlusID",
@@ -489,7 +485,7 @@ def run(settings, rebuild_fod=False, skip_fodr=False):
     out_dir = ROOT / settings["fire_occurrence_dir"]
     source_dir = out_dir / "source"
     source_dir.mkdir(parents=True, exist_ok=True)
-    con = open_store(out_dir / f"{gacc.lower()}_fire_occurrence.sqlite")
+    con = open_store(gacc)
     now = _now_utc()
     tz = settings["fire_occurrence_timezone"]
     psa = load_psas(ROOT / settings["fire_occurrence_psa_shapefile"], settings["fire_occurrence_fdra_field"])
@@ -509,7 +505,8 @@ def run(settings, rebuild_fod=False, skip_fodr=False):
         meta_set(con, "fod_edition", edition)
         meta_set(con, "fod_last_year", last_year)
         meta_set(con, "fod_citation", fod_citation(newest_n) or "")
-        con.execute("INSERT INTO runs VALUES (?, 'FOD', ?, ?, ?, ?, ?)", (now, len(recs), added, updated, gone, edition))
+        con.execute("INSERT INTO fire_runs VALUES (?, ?, 'FOD', ?, ?, ?, ?, ?)",
+                    (gacc, now, len(recs), added, updated, gone, edition))
         con.commit()
         print(f"  FOD {edition} (through {last_year}): {len(recs)} fires in PSAs; +{added} new, "
               f"{updated} changed, {gone} deactivated")
@@ -518,7 +515,8 @@ def run(settings, rebuild_fod=False, skip_fodr=False):
     # A FODR fire in a year the FOD edition now covers is superseded by FOD.
     cutoff_local = f"{last_year + 1}-01-01 00:00"
     superseded = con.execute("UPDATE fires SET active = 0, inactive_reason = 'superseded by FPA FOD' "
-                             "WHERE source = 'FODR' AND active = 1 AND discovery_local < ?", (cutoff_local,)).rowcount
+                             f"WHERE {_SCOPE} AND source = 'FODR' AND active = 1 AND discovery_local < ?",
+                             (gacc, cutoff_local)).rowcount
 
     # 2. FODR: full re-pull of everything after FOD's last year.
     if not skip_fodr:
@@ -529,7 +527,8 @@ def run(settings, rebuild_fod=False, skip_fodr=False):
         feats = fetch_fodr(url, psa, start_utc)
         recs = fodr_records(feats, psa, fodr_domains(url), by_id, tz)
         recs = [r for r in recs if r["discovery_local"] >= cutoff_local]
-        before = con.execute("SELECT COUNT(*) FROM fires WHERE source = 'FODR' AND active = 1").fetchone()[0]
+        before = con.execute(f"SELECT COUNT(*) FROM fires WHERE {_SCOPE} AND source = 'FODR' AND active = 1",
+                             (gacc,)).fetchone()[0]
         # Guard: a failed/empty pull must never wipe the FODR block.
         if before > 50 and len(recs) < 0.5 * before:
             raise SystemExit(f"FODR pull returned {len(recs)} fires vs {before} active -- refusing to apply "
@@ -537,8 +536,8 @@ def run(settings, rebuild_fod=False, skip_fodr=False):
         added, updated, seen = upsert(con, recs, now)
         gone = deactivate_missing(con, "FODR", seen, "no longer returned by InFORM FODR",
                                   "AND discovery_local >= ?", (cutoff_local,))
-        con.execute("INSERT INTO runs VALUES (?, 'FODR', ?, ?, ?, ?, ?)",
-                    (now, len(feats), added, updated, gone, f"superseded={superseded}"))
+        con.execute("INSERT INTO fire_runs VALUES (?, ?, 'FODR', ?, ?, ?, ?, ?)",
+                    (gacc, now, len(feats), added, updated, gone, f"superseded={superseded}"))
         meta_set(con, "fodr_last_pull_utc", now)
         con.commit()
         print(f"  FODR: {len(feats)} fetched, {len(recs)} in PSAs; +{added} new, {updated} changed, "

@@ -5341,9 +5341,9 @@ WFIGS-2026-CAKRN-017702,TOWER,TOWER,,2026,SC03,CAKRN,SC03,2026-05-02,669.7,1,0.2
 WFIGS-2026-CAKRN-017702,TOWER,TOWER,,2026,SC03,CAKRN,SC03,2026-05-03,1786.6,3,515.5,0.0,Undetermined,,,,located_fire,WFIGS Wildfire Daily Fire Perimeter
 WFIGS-2026-CAKRN-020086,RIVER,RIVER,,2026,SC03,CAKRN,SC03,2026-05-18,3528.7,46,585.02,0.819,Undetermined,,,,located_fire,WFIGS Wildfire Daily Fire Perimeter
 WFIGS-2026-CAKRN-024220,WYLY,WYLY,,2026,SC03,CAKRN,SC03,2026-06-13,1042.8,8,289.81,0.37,Human,,,,located_fire,WFIGS Wildfire Daily Fire Perimeter
-WFIGS-2026-CAKRN-025007,LOST,LOST,,2026,SC05,CAKRN,SC05,2026-06-18,929.1,4,508.5,0.178,Human,Undetermined,Origin and/or cause not identified,,located_fire,WFIGS Wildfire Daily Fire Perimeter
-WFIGS-2026-CAKRN-025007,LOST,LOST,,2026,SC06,CAKRN,SC06,2026-06-18,6899.2,113,4129.08,0.931,Human,Undetermined,Origin and/or cause not identified,,located_fire,WFIGS Wildfire Daily Fire Perimeter
-WFIGS-2026-CAKRN-025007,LOST,LOST,,2026,SC06,CAKRN,SC06,2026-06-19,12.4,1,26.7,0.0,Human,Undetermined,Origin and/or cause not identified,,located_fire,WFIGS Wildfire Daily Fire Perimeter
+WFIGS-2026-CAKRN-025007,LOST,LOST,,2026,SC05,CAKRN,SC05,2026-06-18,929.1,4,508.5,0.178,Human,Undetermined,Origin and/or cause not identified,,located_fire,WFIGS Wildfire Final Fire Perimeter
+WFIGS-2026-CAKRN-025007,LOST,LOST,,2026,SC06,CAKRN,SC06,2026-06-18,6899.2,113,4129.08,0.931,Human,Undetermined,Origin and/or cause not identified,,located_fire,WFIGS Wildfire Final Fire Perimeter
+WFIGS-2026-CAKRN-025007,LOST,LOST,,2026,SC06,CAKRN,SC06,2026-06-19,12.4,1,26.7,0.0,Human,Undetermined,Origin and/or cause not identified,,located_fire,WFIGS Wildfire Final Fire Perimeter
 WFIGS-2026-CALAC-240823,SUMMIT,SUMMIT,,2026,SC09,CALAC,SC09,2026-07-10,2340.1,33,11977.21,0.999,Undetermined,,,,located_fire,WFIGS Wildfire Daily Fire Perimeter
 WFIGS-2026-CALAC-240823,SUMMIT,SUMMIT,,2026,SC15,CALAC,SC15,2026-07-10,338.5,10,822.59,1.0,Undetermined,,,,located_fire,WFIGS Wildfire Daily Fire Perimeter
 WFIGS-2026-CALAC-278844,RIDGE,RIDGE,,2026,SC09,CALAC,SC09,2026-08-07,1134.2,16,1121.73,0.791,Undetermined,,,,located_fire,WFIGS Wildfire Daily Fire Perimeter
@@ -5400,7 +5400,7 @@ WFIGS-2026-CAPMQ-002208,MATEO,MATEO,,2026,SC08,CAPMQ,SC08,2026-06-16,32.1,7,73.6
 WFIGS-2026-CARRU-096793,SHORE.,SHORE.,,2026,SC08,CARRU,SC08,2026-06-15,2859.0,59,1936.46,0.943,Undetermined,,,,located_fire,WFIGS Wildfire Daily Fire Perimeter
 WFIGS-2026-CARRU-096793,SHORE.,SHORE.,,2026,SC08,CARRU,SC08,2026-06-16,219.9,15,587.45,1.0,Undetermined,,,,located_fire,WFIGS Wildfire Daily Fire Perimeter
 WFIGS-2026-CASLU-007489,RANGE,RANGE,,2026,SC06,CASLU,SC06,2026-05-14,8161.9,14,497.87,0.457,Undetermined,,,,located_fire,WFIGS Wildfire Daily Fire Perimeter
-WFIGS-2026-CASLU-012547,ANTELOPE,ANTELOPE,,2026,SC06,CASLU,SC06,2026-08-08,2414.2,11,84.41,0.595,Undetermined,Undetermined,Not investigated,,located_fire,WFIGS Wildfire Daily Fire Perimeter
+WFIGS-2026-CASLU-012547,ANTELOPE,ANTELOPE,,2026,SC06,CASLU,SC06,2026-08-08,2414.2,11,84.41,0.595,Undetermined,Undetermined,Not investigated,,located_fire,WFIGS Wildfire Final Fire Perimeter
 WFIGS-2026-CATCU-011483,GANN,GANN,,2026,SC04,CATCU,SC04,2026-08-03,4270.0,162,7268.89,1.0,Undetermined,,,,located_fire,WFIGS Wildfire Daily Fire Perimeter
 WFIGS-2026-CATCU-011483,GANN,GANN,,2026,SC04,CATCU,SC04,2026-08-04,4596.2,376,17278.55,1.0,Undetermined,,,,located_fire,WFIGS Wildfire Daily Fire Perimeter
 WFIGS-2026-CATCU-011483,GANN,GANN,,2026,SC04,CATCU,SC04,2026-08-05,1475.2,100,6366.94,1.0,Undetermined,,,,located_fire,WFIGS Wildfire Daily Fire Perimeter
